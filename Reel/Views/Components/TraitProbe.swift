@@ -21,15 +21,19 @@ struct TraitProbe: UIViewRepresentable {
         override func traitCollectionDidChange(_ previous: UITraitCollection?) {
             super.traitCollectionDidChange(previous)
             Diagnostics.count("trait change \(name)")
-            guard logged < 16 else { return }
+            guard logged < 30 else { return }
             logged += 1
             // The descriptions list every trait, private ones too, as "Name = value" pairs: the
             // pairs on one side only are what changed.
-            let pairs = { (t: UITraitCollection?) in Set((t?.description ?? "").components(separatedBy: ", ")) }
+            // (the first pair carries the object's address, which always differs: dropped)
+            let pairs = { (t: UITraitCollection?) -> Set<String> in
+                let d = (t?.description ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
+                return Set(d.components(separatedBy: CharacterSet(charactersIn: ",;")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.hasPrefix("UITraitCollection:") && !$0.isEmpty })
+            }
             let before = pairs(previous), after = pairs(traitCollection)
-            let changed = after.subtracting(before).sorted().joined(separator: "; ")
-            let was = before.subtracting(after).sorted().joined(separator: "; ")
-            Diagnostics.log("ui", "trait change \(name) \(logged): now [\(changed.prefix(400))] was [\(was.prefix(400))]")
+            let changed = after.subtracting(before).sorted().joined(separator: ", ")
+            let was = before.subtracting(after).sorted().joined(separator: ", ")
+            Diagnostics.log("ui", "trait change \(name) \(logged): " + (changed.isEmpty && was.isEmpty ? "no described trait differs" : "now [\(changed.prefix(300))] was [\(was.prefix(300))]"))
         }
     }
 }
