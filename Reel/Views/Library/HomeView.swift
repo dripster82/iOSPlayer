@@ -82,6 +82,7 @@ struct HomeView: View {
         }
         .itemNavigation()
         .sheet(item: $fixMatchTarget) { FixMatchView(item: $0) }
+        .background(TraitProbe(name: "home").frame(width: 0, height: 0))
         .task { await refreshRowsInChunks() }
         .onReceive(library.objectWillChange) { _ in Diagnostics.count("library change"); scheduleRefresh() }
     }

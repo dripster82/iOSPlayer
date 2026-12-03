@@ -1247,6 +1247,24 @@ explained; it no longer matters for Home, but any future per-element UIKit-backe
 shelf (`.contextMenu`, `.sheet`, `.confirmationDialog`, `.popover`, any gesture) will bring it back,
 and the first launch after a reboot is the test.
 
+**3 Dec 15:00 — not fixed: the stall came back with nothing per card.** iPad, first launch after a
+restart, build faf100d: first frame 0.54 s (already active), then 26.6 s busy, 24.7 s user CPU, 80
+samples, **no Reel body**, spin 0.75–0.82 s, the same frames (`_wrappedProcessTraitChanges` nested
+many levels, `AG::Graph::UpdateStack`, and at 15 s `_UIHostingView.requestUpdate(after:)` ←
+`ViewGraphRootValueUpdater.graphDidChange` ← `GraphHost.graphInvalidation`, i.e. the graph
+invalidating itself from inside the render). So the 17 Nov reading was wrong in its conclusion:
+per-card UIKit objects made each pass dearer (30 s → 8 s → 2 s as they came off), but they are not
+what drives the passes, and one clean launch (16:17) was taken for a fix. Also note the arithmetic
+never fitted "creation cost": 5–15 cards cannot cost a second or more each to create. Working
+theory now: after a restart something makes trait changes arrive (or the layout re-run) many times
+inside one CA commit, each pass walking every UIKit view under the hosting view; fewer views, a
+cheaper pass. **Probe added (3 Dec):** `TraitProbe` (Reel/Views/Components), a zero-size UIView in
+`RootView` ("root") and `HomeView` ("home") that counts `traitCollectionDidChange` (shown in the
+stall line as "trait change root ×N") and logs which traits differed for the first 16 changes
+(`[ui] trait change …`, from the two collections' descriptions, private traits included). Next
+restart-and-launch on the iPad: read N and the trait names. N in the hundreds with one trait
+flipping names the loop; N of one or two means a single slow walk and the probe belongs deeper.
+
 If it happens again: the splash names the step, and the log's "launch:" lines say how long it
 sat there and whether the process was starved. If the screen is white with no splash and no "launch:" lines at all, the block is
 before `ReelApp.init` (dyld loading VLCKit's frameworks is the remaining candidate) and the next
