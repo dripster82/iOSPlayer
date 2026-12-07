@@ -36,9 +36,24 @@ enum LaunchTrace {
             guard firstFrameAt == nil else { return nil }
             firstFrameAt = Date()
             let where_ = state == .active ? "" : state == .background ? " (in the background)" : " (inactive)"
-            return "launch: first frame after \(String(format: "%.2f", firstFrameAt!.timeIntervalSince(began)))s\(where_)"
+            return "launch: first frame after \(String(format: "%.2f", firstFrameAt!.timeIntervalSince(began)))s\(where_)\(beforeMain())"
         }
         if let report { Diagnostics.log("app", report) }
+    }
+
+    /// The time between iOS creating the process and the app's own first line of code: loading and
+    /// verifying the binaries, which nothing else here can see. `began` is set on first use, inside
+    /// `ReelApp.init`, so a launch that is slow before that looked instant in the log (7 Dec 2026).
+    /// A prewarmed process was created long before the viewer tapped the icon, and says so.
+    private static func beforeMain() -> String {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return "" }
+        let tv = info.kp_proc.p_un.__p_starttime
+        let started = Date(timeIntervalSince1970: Double(tv.tv_sec) + Double(tv.tv_usec) / 1_000_000)
+        let prewarmed = ProcessInfo.processInfo.environment["ActivePrewarm"] != nil ? ", prewarmed" : ""
+        return "; the process was created \(String(format: "%.2f", began.timeIntervalSince(started)))s before the app's first code ran\(prewarmed)"
     }
 
     /// Called when the launch sequence has finished; logs every step that took a noticeable time.

@@ -169,7 +169,7 @@ struct ReelApp: App {
                 .environmentObject(smart)
                 .environmentObject(nav)
                 .modelContainer(library.container)
-                .preferredColorScheme(settings.theme.colorScheme)
+                .background(WindowAppearance(scheme: settings.theme.colorScheme).frame(width: 0, height: 0))
                 .task {
                     _ = ExternalDisplay.shared   // start watching for a mirrored TV
                     player.watchExternalDisplay(settings: settings)

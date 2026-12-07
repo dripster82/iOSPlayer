@@ -662,6 +662,26 @@ on the simulator (the test clip is too short to get a pause, a background and a 
   on `.inactive` fails on the iPad and the simulator every time; the automatic start from inline
   half a second later is what opens the window.
 
+**7 Dec 11:16 — the stall is real even when the launch looks instant; lead: `preferredColorScheme`.**
+Restart, Reel opened as the first app (build c2c76de). First frame 0.62 s, Home on screen, and Paul
+called it instant, yet the main thread was then busy 23.4 s (22.1 s user CPU, 11:16:47–11:17:10): the
+stall starts after Home has drawn, so it only shows if you touch the screen or posters are still
+loading. (The 11:13 launch he called "really slow" has no long stall in the log and left the screen
+after 5 s; what was slow there is unknown. `LaunchTrace` now also logs the time between process
+creation and the app's first code, which the launch timer could not see.)
+The trait probe settles one thing: **zero** `traitCollectionDidChange` at root or Home during the
+23 s (20 changes in all, every one before it). So no trait is flipping. Every whole stack is
+`CA commit → _UIHostingView.layoutSubviews → ViewGraphRootValueUpdater.render → Update.dispatchActions
+→ UIKitCore+0x382e88 → -[UIView _updateTraitsIfNeededWithBehavior:] → _wrappedProcessTraitChanges`
+nested 9–13 deep, and the 2 s sample is in `GraphHost.updatePreferences`. An action SwiftUI queues
+from a preference re-applies traits to the whole UIKit tree after each render. The only preference
+of that kind in the app was the root's `.preferredColorScheme(settings.theme.colorScheme)` (system
+Light, theme Dark: the launch log shows UserInterfaceStyle Light → Dark). It is replaced by
+`WindowAppearance` (Reel/Views/Components/WindowAppearance.swift), which sets
+`window.overrideUserInterfaceStyle` once. `PlayerView` keeps its own `.preferredColorScheme(.dark)`.
+**Not yet verified after a restart**; if the stall remains, the next step is naming UIKitCore+0x382e88
+and what queues the action. Check Settings → Theme still switches light/dark/system.
+
 ## A lost server, noticed before the buffer runs out (23 Nov 2026)
 
 **Was:** VLC plays on from its buffer after the socket under it dies, so the engine only learned
