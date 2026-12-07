@@ -19,6 +19,8 @@ final class LongPressRelay: ObservableObject {
     var swallowsTap: Bool { firedAt.map { Date().timeIntervalSince($0) < 1.5 } ?? false }
 
     fileprivate func fire(at point: CGPoint) { firedAt = Date(); press = (point, UUID()) }
+    /// A long press that opens nothing still must not open the title when the finger lifts.
+    fileprivate func swallow() { firedAt = Date() }
 }
 
 /// Installs the recogniser once the view is in a window. One instance, in the root view.
@@ -45,7 +47,22 @@ struct LongPressRelayInstaller: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { false }
         @objc private func pressed(_ r: UILongPressGestureRecognizer) {
             guard r.state == .began else { return }
-            LongPressRelay.shared.fire(at: r.location(in: nil))
+            // Not while a popover, sheet or the player is up: the window is theirs too, and a press on
+            // an open actions popover found the card beneath it and swapped the popover's item
+            // (7 Dec 2026). An active search field is a presentation as well, and is let through.
+            let point = r.location(in: nil)
+            if let top = window?.rootViewController?.presentedViewController, !(top is UISearchController) {
+                LongPressRelay.shared.swallow()
+                // A press that lands while the last popover is still closing waits for it; any other
+                // press under a presentation opens nothing.
+                guard top.isBeingDismissed else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                    guard self?.window?.rootViewController?.presentedViewController == nil else { return }
+                    LongPressRelay.shared.fire(at: point)
+                }
+                return
+            }
+            LongPressRelay.shared.fire(at: point)
         }
     }
 }

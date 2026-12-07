@@ -77,7 +77,10 @@ struct ItemActionsDialog: ViewModifier {
     /// In the Continue Watching row the destructive action is leaving that row, not hiding the
     /// title from the library: a long press there is about the list, not the film or show.
     var inContinueWatching = false
+    /// The pressed item stays set after the dialog closes, so its title and actions do not change
+    /// under a closing popover; `presented` alone opens and closes it.
     @State private var item: MediaItem?
+    @State private var presented = false
     @State private var artworkTarget: MediaItem?
     @State private var handled: UUID?
 
@@ -89,7 +92,7 @@ struct ItemActionsDialog: ViewModifier {
                     let r = item.flatMap { anchors[$0.itemKey] }.map { proxy[$0] } ?? .zero
                     Color.clear
                         .frame(width: max(r.width, 1), height: max(r.height, 1))
-                        .confirmationDialog(item?.title ?? "", isPresented: Binding(get: { item != nil }, set: { if !$0 { item = nil } }), titleVisibility: .visible, presenting: item) { item in
+                        .confirmationDialog(item?.title ?? "", isPresented: $presented, titleVisibility: .visible, presenting: item) { item in
                             actions(for: item)
                         }
                         .onChange(of: relay.press?.id) { _, id in
@@ -100,8 +103,20 @@ struct ItemActionsDialog: ViewModifier {
                             let origin = proxy.frame(in: .global).origin
                             let p = CGPoint(x: press.point.x - origin.x, y: press.point.y - origin.y)
                             let key = anchors.first(where: { proxy[$0.value].contains(p) })?.key
-                            if let key { item = items.first { $0.itemKey == key } }
-                            if key != nil { Diagnostics.log("ui", "long press: actions for a card at \(Int(press.point.x)),\(Int(press.point.y))") }
+                            guard let key, let pressed = items.first(where: { $0.itemKey == key }) else { return }
+                            Diagnostics.log("ui", "long press: actions for \(pressed.title) at \(Int(press.point.x)),\(Int(press.point.y))\(presented ? " (a stale dialog flag was set)" : "")")
+                            // The relay fires only while nothing is presented, so a flag still set here
+                            // is stale (a presentation SwiftUI dropped): clear it and present on the
+                            // next pass, or the dialog never opens again.
+                            if presented {
+                                presented = false
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(50))
+                                    item = pressed; presented = true
+                                }
+                            } else {
+                                item = pressed; presented = true
+                            }
                         }
                         // `position`, not `offset`: an offset moves only the drawing, and the dialog's
                         // popover then pointed at the shelf's first card whichever was pressed.

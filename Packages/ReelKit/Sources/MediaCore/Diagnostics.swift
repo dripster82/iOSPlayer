@@ -124,6 +124,7 @@ public enum Diagnostics {
             var baseCounts: [String: Int] = [:]
             var leafCounts: [String: Int] = [:]
             var pairCounts: [String: Int] = [:]
+            var onStackCounts: [String: Int] = [:]
             var sampleCount = 0
             var lastTick = Date()
             var sampled: Set<Int> = []
@@ -135,7 +136,7 @@ public enum Diagnostics {
                 DispatchQueue.main.async { pongLock.withLock { lastPong = Date() } }
                 let pong = pongLock.withLock { lastPong }
                 let silent = now.timeIntervalSince(pong)
-                if silent >= 1, blockedSince == nil { blockedSince = pong; sampled = []; baseline = MainThreadSampler.stats(mainThread); baseCounts = counterSnapshot(); leafCounts = [:]; pairCounts = [:]; sampleCount = 0 }
+                if silent >= 1, blockedSince == nil { blockedSince = pong; sampled = []; baseline = MainThreadSampler.stats(mainThread); baseCounts = counterSnapshot(); leafCounts = [:]; pairCounts = [:]; onStackCounts = [:]; sampleCount = 0 }
                 // While the main thread is silent, sample its stack on every tick (4 Hz) into a
                 // histogram of leaf frames and leaf–caller pairs, reported when the stall ends; and
                 // every 5 s write one whole stack with how much CPU the thread has used and how many
@@ -151,6 +152,10 @@ public enum Diagnostics {
                         let leafName = MainThreadSampler.describe(leaf)
                         leafCounts[leafName, default: 0] += 1
                         if frames.count > 1 { pairCounts["\(leafName) < \(MainThreadSampler.describe(frames[1]))", default: 0] += 1 }
+                        // Every distinct frame on the stack, once per sample: what share of the stall each
+                        // function was somewhere on the stack for, which names the classes doing the work
+                        // where the leaves are all generic (hashing, retain, release).
+                        for name in Set(frames.map(MainThreadSampler.describe)) { onStackCounts[name, default: 0] += 1 }
                     }
                     let mark = Int(silent)
                     if mark >= 2, mark % 5 == 0 || mark == 2, !sampled.contains(mark) {
@@ -178,6 +183,7 @@ public enum Diagnostics {
                             let top = { (d: [String: Int], n: Int) in d.sorted { $0.value > $1.value }.prefix(n).map { "\($0.key) ×\($0.value)" }.joined(separator: "; ") }
                             log("main", "stall profile, \(sampleCount) samples at 4 Hz — leaf frames: \(top(leafCounts, 12))")
                             log("main", "stall profile, leaf < caller: \(top(pairCounts, 8))")
+                            if sampleCount >= 20 { log("main", "stall profile, frames on the stack in at least a twentieth of samples: \(top(onStackCounts.filter { $0.value * 20 >= sampleCount && $0.value < sampleCount }, 160))") }
                         }
                     }
                 }
