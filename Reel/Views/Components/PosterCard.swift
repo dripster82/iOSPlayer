@@ -89,7 +89,6 @@ struct ItemActionsDialog: ViewModifier {
                     let r = item.flatMap { anchors[$0.itemKey] }.map { proxy[$0] } ?? .zero
                     Color.clear
                         .frame(width: max(r.width, 1), height: max(r.height, 1))
-                        .offset(x: r.minX, y: r.minY)
                         .confirmationDialog(item?.title ?? "", isPresented: Binding(get: { item != nil }, set: { if !$0 { item = nil } }), titleVisibility: .visible, presenting: item) { item in
                             actions(for: item)
                         }
@@ -97,12 +96,16 @@ struct ItemActionsDialog: ViewModifier {
                             guard let press = relay.press, id != handled else { return }
                             handled = id
                             // Window point into this shelf's space, then the card under it.
+                            // SwiftUI's global space is the window's, sidebar included (checked 7 Dec 2026).
                             let origin = proxy.frame(in: .global).origin
                             let p = CGPoint(x: press.point.x - origin.x, y: press.point.y - origin.y)
-                            if let key = anchors.first(where: { proxy[$0.value].contains(p) })?.key {
-                                item = items.first { $0.itemKey == key }
-                            }
+                            let key = anchors.first(where: { proxy[$0.value].contains(p) })?.key
+                            if let key { item = items.first { $0.itemKey == key } }
+                            if key != nil { Diagnostics.log("ui", "long press: actions for a card at \(Int(press.point.x)),\(Int(press.point.y))") }
                         }
+                        // `position`, not `offset`: an offset moves only the drawing, and the dialog's
+                        // popover then pointed at the shelf's first card whichever was pressed.
+                        .position(x: r.midX, y: r.midY)
                 }
                 .allowsHitTesting(false)
             }

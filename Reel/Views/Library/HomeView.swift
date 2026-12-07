@@ -32,6 +32,7 @@ struct HomeView: View {
         let _ = Diagnostics.count("Home body")
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                TraitProbe(name: "home scroll content").frame(width: 0, height: 0)
                 offlineBanner
                 scanBanner
                 unmatchedBanner

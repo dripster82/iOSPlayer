@@ -6,11 +6,12 @@ import Library
 struct ItemGrid: View {
     let items: [MediaItem]
     @Binding var fixMatchTarget: MediaItem?
+    @EnvironmentObject private var nav: AppNavigation
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 105, maximum: 160), spacing: 10)], spacing: 14) {
             ForEach(items.filter { !$0.isDeleted }, id: \.itemKey) { item in
-                NavigationLink(value: item.itemKey) {
+                Button { nav.push(itemKey: item.itemKey) } label: {
                     PosterCard(item: item)
                 }
                 .buttonStyle(.plain)
@@ -34,6 +35,7 @@ struct ItemRow: View {
     /// The Continue Watching row: its long-press menu removes from the row rather than hiding the title.
     var isContinueWatching = false
     @Binding var fixMatchTarget: MediaItem?
+    @EnvironmentObject private var nav: AppNavigation
 
     var body: some View {
         let _ = Diagnostics.count("shelf row body")
@@ -51,7 +53,7 @@ struct ItemRow: View {
                                 if let onTap {
                                     Button { if !LongPressRelay.shared.swallowsTap { onTap(item) } } label: { PosterCard(item: item, subtitle: subtitle?(item), wide: wide).frame(width: wide ? 200 : 118) }
                                 } else {
-                                    NavigationLink(value: item.itemKey) { PosterCard(item: item, subtitle: subtitle?(item), wide: wide).frame(width: wide ? 200 : 118) }
+                                    Button { nav.push(itemKey: item.itemKey) } label: { PosterCard(item: item, subtitle: subtitle?(item), wide: wide).frame(width: wide ? 200 : 118) }
                                 }
                             }
                             .buttonStyle(.plain)

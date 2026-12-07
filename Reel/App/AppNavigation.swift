@@ -13,8 +13,6 @@ final class AppNavigation: ObservableObject {
 
     func binding(for s: AppSection) -> Binding<NavigationPath> {
         Binding(get: { self.paths[s] ?? NavigationPath() }, set: { new in
-            // A push right after a long press is the pressed card's tap firing on release: dropped.
-            if LongPressRelay.shared.swallowsTap, new.count > (self.paths[s]?.count ?? 0) { return }
             self.paths[s] = new
         })
     }
@@ -32,6 +30,18 @@ final class AppNavigation: ObservableObject {
         }
         section = s
         paths[s] = NavigationPath()
+    }
+
+    /// Pushes a title's page onto the current section's stack: what a poster card's tap does.
+    /// Cards are buttons calling this, not `NavigationLink(value:)`: the finger lifting after a
+    /// long press still counts as the card's tap, and a link's push cannot be refused. Returning
+    /// early from the path binding's setter left the stack pushed anyway on the iPad, so the
+    /// title opened instead of the actions (7 Dec 2026). A button simply does nothing then.
+    func push(itemKey: String) {
+        guard !LongPressRelay.shared.swallowsTap else { return }
+        let s = section ?? .home
+        var p = paths[s] ?? NavigationPath(); p.append(itemKey)
+        paths[s] = p
     }
 
     /// Opens a title's page in the current section.

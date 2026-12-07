@@ -21,8 +21,10 @@ struct TraitProbe: UIViewRepresentable {
         override func traitCollectionDidChange(_ previous: UITraitCollection?) {
             super.traitCollectionDidChange(previous)
             Diagnostics.count("trait change \(name)")
-            guard logged < 30 else { return }
+            guard logged < 60 else { return }
             logged += 1
+            // Every changed trait by type, private and custom ones too, which the descriptions omit.
+            let types = traitCollection.changedTraits(from: previous).map { String(describing: $0) }.sorted().joined(separator: ", ")
             // The descriptions list every trait, private ones too, as "Name = value" pairs: the
             // pairs on one side only are what changed.
             // (the first pair carries the object's address, which always differs: dropped)
@@ -33,7 +35,7 @@ struct TraitProbe: UIViewRepresentable {
             let before = pairs(previous), after = pairs(traitCollection)
             let changed = after.subtracting(before).sorted().joined(separator: ", ")
             let was = before.subtracting(after).sorted().joined(separator: ", ")
-            Diagnostics.log("ui", "trait change \(name) \(logged): " + (changed.isEmpty && was.isEmpty ? "no described trait differs" : "now [\(changed.prefix(300))] was [\(was.prefix(300))]"))
+            Diagnostics.log("ui", "trait change \(name) \(logged): " + (changed.isEmpty && was.isEmpty ? "no described trait differs" : "now [\(changed.prefix(300))] was [\(was.prefix(300))]") + "; changed: \(types.prefix(400))")
         }
     }
 }

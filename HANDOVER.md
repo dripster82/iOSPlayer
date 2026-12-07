@@ -682,6 +682,27 @@ Light, theme Dark: the launch log shows UserInterfaceStyle Light → Dark). It i
 **Not yet verified after a restart**; if the stall remains, the next step is naming UIKitCore+0x382e88
 and what queues the action. Check Settings → Theme still switches light/dark/system.
 
+**7 Dec 11:24 — the theme was not it: 21.9 s again with `WindowAppearance`.** Same stacks. More
+of the shape is visible now: `_UIHostingView.setRootView` applied in `GraphHost.flushTransactions`,
+`PlatformViewChild.updateValue` (a wrapped UIKit view updating, resolving a system colour through
+CoreUI's catalog), then `Update.dispatchActions → UIKitCore+0x382e88 → -[UIView
+_updateTraitsIfNeededWithBehavior:] → _processChangesFromOldTraits:toCurrentTraits:` walking 9–13
+levels. So UIKit believes a trait did change on some view each pass, though the probes beside the
+content (root, Home background) see none: the changing view is in another branch. No Reel body runs
+during it. `WindowAppearance` stays (harmless, one pass per theme change). The probe now logs
+`changedTraits(from:)`, which names private and custom traits the descriptions omit, and a third
+probe sits inside Home's scroll content ("home scroll content"). **Next: a restart with this build
+and read which trait the scroll content sees changing, and how many times.**
+
+**7 Dec — long press opened the title instead of the actions on the iPad.** Not a hit-test fault
+(SwiftUI's `.global` is the window's space, sidebar included; the card was found). The finger
+lifting fired the card's `NavigationLink`, and refusing the push in the path binding's setter does
+not stop a NavigationStack inside the split view: it pushed anyway and the dialog went. Cards are
+now buttons calling `AppNavigation.push(itemKey:)`, which does nothing for 1.5 s after a long
+press. The dialog's stand-in uses `.position`, not `.offset` (an offset moves only the drawing, so
+the popover pointed at the shelf's first card). Checked on the iPad simulator with the sidebar
+showing: long press on the fifth card opens its actions beside it, a tap opens the title.
+
 ## A lost server, noticed before the buffer runs out (23 Nov 2026)
 
 **Was:** VLC plays on from its buffer after the socket under it dies, so the engine only learned
