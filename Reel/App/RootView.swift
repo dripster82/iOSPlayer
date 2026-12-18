@@ -18,6 +18,11 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .collections: "rectangle.stack"; case .sources: "externaldrive.connected.to.line.below"; case .search: "magnifyingglass"; case .settings: "gearshape"
         }
     }
+    /// The sidebar's sections above Settings; Audiobooks only once a scan has found a book.
+    static func sidebarSections(hasBooks: Bool) -> [AppSection] {
+        [.home, .tv, .films] + (hasBooks ? [.audiobooks] : []) + [.downloads, .files, .favourites, .history, .collections, .sources, .search]
+    }
+
     @ViewBuilder var view: some View {
         switch self {
         case .home: HomeView()
@@ -78,12 +83,14 @@ struct RootView: View {
                 OnboardingView()
             } else if let progress = sync.restore, !sync.restoreHidden {
                 RestoreView(progress: progress)
+            } else if sizeClass == .regular, !settings.iPadSystemSidebar {
+                ReelSidebarLayout()
             } else if sizeClass == .regular {
                 NavigationSplitView {
                     // Audiobooks shows only once a scan has found a book.
                     let hasBooks = !library.audiobooks().isEmpty
                     List(selection: $nav.section) {
-                        ForEach([AppSection.home, .tv, .films] + (hasBooks ? [.audiobooks] : []) + [.downloads, .files, .favourites, .history, .collections, .sources, .search]) { s in
+                        ForEach(AppSection.sidebarSections(hasBooks: hasBooks)) { s in
                             Label(s.title, systemImage: s.icon).tag(s)
                         }
                         Spacer()
@@ -130,3 +137,81 @@ struct RootView: View {
     }
 }
 
+
+/// iPad: Reel's own sidebar beside one navigation stack, instead of `NavigationSplitView`. On trial
+/// from 18 Dec 2026: about 40 % of cold launches froze for 15–34 s inside one render pass in which
+/// the split view kept re-setting its columns' hosting controllers and UIKit kept re-walking the
+/// tree's traits (HANDOVER, "the freeze is not about restarts"). This layout has one hosting view
+/// for the whole screen and no split view controller. Settings → System sidebar brings the split
+/// view back.
+struct ReelSidebarLayout: View {
+    @EnvironmentObject private var nav: AppNavigation
+    @EnvironmentObject private var library: LibraryStore
+    @SceneStorage("reel.sidebarShown") private var sidebarShown = true
+
+    private let sidebarWidth: CGFloat = 280
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if sidebarShown {
+                sidebar.frame(width: sidebarWidth)
+                    .transition(.move(edge: .leading))
+                Divider().ignoresSafeArea()
+            }
+            NavigationStack(path: nav.binding(for: nav.section ?? .home)) {
+                (nav.section ?? .home).view
+                    // Beside the sidebar a large title lost its leading margin and touched it, so it
+                    // is inline-large there; with the sidebar hidden the usual large title leaves the
+                    // bar's leading side free for the sidebar button (inline-large put it in "…").
+                    .toolbarTitleDisplayMode(sidebarShown ? .inlineLarge : .automatic)
+                    .toolbar {
+                        // While the sidebar is up its button sits in the sidebar, as in the system one.
+                        if !sidebarShown {
+                            ToolbarItem(placement: .topBarLeading) { toggleButton }
+                        }
+                    }
+            }
+        }
+    }
+
+    private var toggleButton: some View {
+        Button { withAnimation(.snappy) { sidebarShown.toggle() } } label: { Image(systemName: "sidebar.left") }
+            .accessibilityLabel(sidebarShown ? "Hide sidebar" : "Show sidebar")
+    }
+
+    private var sidebar: some View {
+        let hasBooks = !library.audiobooks().isEmpty
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("Reel").font(.title2.bold())
+                    Spacer()
+                    toggleButton.font(.title3).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 10)
+                ForEach(AppSection.sidebarSections(hasBooks: hasBooks)) { row($0) }
+                Spacer(minLength: 28)
+                row(.settings)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color(.secondarySystemBackground).ignoresSafeArea())
+    }
+
+    /// A sidebar row in the system style: a grey capsule and accent-coloured label when selected.
+    private func row(_ s: AppSection) -> some View {
+        let selected = (nav.section ?? .home) == s
+        return Button { nav.section = s } label: {
+            Label(s.title, systemImage: s.icon)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 11).padding(.horizontal, 14)
+                .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                .background(selected ? Color.primary.opacity(0.09) : .clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

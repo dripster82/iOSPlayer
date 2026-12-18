@@ -79,6 +79,9 @@ final class AppSettings: ObservableObject {
     @Published var artworkLimitBytes: Int { didSet { d.set(artworkLimitBytes, forKey: "reel.artworkLimit") } }
     @Published var hasCompletedOnboarding: Bool { didSet { d.set(hasCompletedOnboarding, forKey: "hasCompletedOnboarding") } }
     @Published var autoPlayNext: Bool { didSet { d.set(autoPlayNext, forKey: "autoPlayNext") } }
+    /// iPad: the system split view (`NavigationSplitView`) instead of Reel's own sidebar. Off by
+    /// default from 18 Dec 2026, a trial of whether the split view causes the cold-launch freeze.
+    @Published var iPadSystemSidebar: Bool { didSet { d.set(iPadSystemSidebar, forKey: "iPadSystemSidebar") } }
     @Published var dialogueBoost: Bool { didSet { d.set(dialogueBoost, forKey: "dialogueBoost") } }
     /// Answer VLC's own link schemes (vlc://, vlcx://, vlc-x-callback://) so apps that only know how
     /// to hand a stream to VLC (DS file) can hand it to Reel. Off by default: they are VLC's schemes.
@@ -117,6 +120,7 @@ final class AppSettings: ObservableObject {
         artworkLimitBytes = d.object(forKey: "reel.artworkLimit") as? Int ?? 2_000_000_000
         hasCompletedOnboarding = d.bool(forKey: "hasCompletedOnboarding")
         autoPlayNext = d.object(forKey: "autoPlayNext") as? Bool ?? true
+        iPadSystemSidebar = d.object(forKey: "iPadSystemSidebar") as? Bool ?? false
         dialogueBoost = d.bool(forKey: "dialogueBoost")
         acceptVLCLinks = d.bool(forKey: "acceptVLCLinks")
         demoInstalled = d.bool(forKey: "demoInstalled")

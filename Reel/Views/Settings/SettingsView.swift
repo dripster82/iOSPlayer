@@ -33,6 +33,11 @@ struct SettingsView: View {
                 NavigationLink { SubtitleSettingsView() } label: { settingsRow("Subtitles", "Size, colour, OpenSubtitles", "captions.bubble") }
                 NavigationLink { ScanningSettingsView() } label: { settingsRow("Scanning", "On launch, mobile data, sample library", "arrow.triangle.2.circlepath") }
                 Picker(selection: $settings.theme) { ForEach(AppSettings.Theme.allCases) { Text($0.title).tag($0) } } label: { Label("Theme", systemImage: "circle.lefthalf.filled") }
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    Toggle(isOn: $settings.iPadSystemSidebar) {
+                        VStack(alignment: .leading) { Text("System sidebar"); Text("The iPad's standard split view. Off: Reel's own sidebar, on trial to see whether the split view causes the slow start.").font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
             }
 
             Section {
