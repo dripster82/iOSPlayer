@@ -89,7 +89,14 @@ struct ItemActionsDialog: ViewModifier {
             .overlayPreferenceValue(ItemAnchorKey.self) { anchors in
                 // An invisible stand-in over the pressed card is the dialog's source.
                 GeometryReader { proxy in
-                    let r = item.flatMap { anchors[$0.itemKey] }.map { proxy[$0] } ?? .zero
+                    // Resolved here, during SwiftUI's update, so they are current: a GeometryProxy read
+                    // later, in the press handler, gave the shelf's position from before Home or the
+                    // shelf scrolled, and a press on Continue Watching opened a Favourites title
+                    // (18 Dec 2026). The handler below is replaced on every update and sees these values.
+                    let origin = proxy.frame(in: .global).origin
+                    let cards = anchors.mapValues { proxy[$0] }
+                    let bounds = CGRect(origin: .zero, size: proxy.size)
+                    let r = item.flatMap { cards[$0.itemKey] } ?? .zero
                     Color.clear
                         .frame(width: max(r.width, 1), height: max(r.height, 1))
                         .confirmationDialog(item?.title ?? "", isPresented: $presented, titleVisibility: .visible, presenting: item) { item in
@@ -98,12 +105,13 @@ struct ItemActionsDialog: ViewModifier {
                         .onChange(of: relay.press?.id) { _, id in
                             guard let press = relay.press, id != handled else { return }
                             handled = id
-                            // Window point into this shelf's space, then the card under it.
-                            // SwiftUI's global space is the window's, sidebar included (checked 7 Dec 2026).
-                            let origin = proxy.frame(in: .global).origin
+                            // Window point into this shelf's space (SwiftUI's global space is the window's,
+                            // sidebar included), then the visible card under it.
                             let p = CGPoint(x: press.point.x - origin.x, y: press.point.y - origin.y)
-                            let key = anchors.first(where: { proxy[$0.value].contains(p) })?.key
-                            guard let key, let pressed = items.first(where: { $0.itemKey == key }) else { return }
+                            Diagnostics.log("ui", "long press probe: shelf of \(items.first?.title ?? "?") origin \(Int(origin.x)),\(Int(origin.y)) size \(Int(bounds.width))×\(Int(bounds.height)), point in shelf \(Int(p.x)),\(Int(p.y))")
+                            guard bounds.contains(p),
+                                  let key = cards.first(where: { $0.value.contains(p) && $0.value.intersects(bounds) })?.key,
+                                  let pressed = items.first(where: { $0.itemKey == key }) else { return }
                             Diagnostics.log("ui", "long press: actions for \(pressed.title) at \(Int(press.point.x)),\(Int(press.point.y))\(presented ? " (a stale dialog flag was set)" : "")")
                             // The relay fires only while nothing is presented, so a flag still set here
                             // is stale (a presentation SwiftUI dropped): clear it and present on the

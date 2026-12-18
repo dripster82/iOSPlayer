@@ -51,15 +51,21 @@ struct LongPressRelayInstaller: UIViewRepresentable {
             // an open actions popover found the card beneath it and swapped the popover's item
             // (7 Dec 2026). An active search field is a presentation as well, and is let through.
             let point = r.location(in: nil)
+            Diagnostics.log("ui", "long press probe: window point \(Int(point.x)),\(Int(point.y)), window \(Int(window?.bounds.width ?? 0))×\(Int(window?.bounds.height ?? 0))")
             if let top = window?.rootViewController?.presentedViewController, !(top is UISearchController) {
                 LongPressRelay.shared.swallow()
-                // A press that lands while the last popover is still closing waits for it; any other
-                // press under a presentation opens nothing.
-                guard top.isBeingDismissed else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                    guard self?.window?.rootViewController?.presentedViewController == nil else { return }
-                    LongPressRelay.shared.fire(at: point)
+                // The press waits for the presentation to be gone (checked every 0.1 s for up to 1.5 s):
+                // a press outside an open popover closes it, and one made while it was still closing was
+                // lost with a fixed 0.4 s wait (18 Dec 2026). Under a sheet or the player, which stay,
+                // it opens nothing.
+                func retry(_ left: Int) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                        guard let self, let window = self.window else { return }
+                        if window.rootViewController?.presentedViewController == nil { LongPressRelay.shared.fire(at: point) }
+                        else if left > 0 { retry(left - 1) }
+                    }
                 }
+                retry(15)
                 return
             }
             LongPressRelay.shared.fire(at: point)
