@@ -126,9 +126,17 @@ public final class FrameGrabber: @unchecked Sendable {
     /// picture. Returns what arrived once the run is covered, or when nothing more comes for a while.
     @discardableResult
     public func frames(from: TimeInterval, count: Int, spacing: TimeInterval, rate: Float = 8, each: (@Sendable (TimeInterval, CGImage) -> Bool)? = nil) async -> [(time: TimeInterval, image: CGImage)] {
-        guard !isCancelled else { return [] }
-        // The previous run's player is torn down off the main thread (libvlc blocks for it).
-        let opened: Bool = await Task.detached(priority: .utility) { [self] in openSession() }.value
+        guard !isCancelled, !isStuck else { return [] }
+        // The previous run's player is torn down off the main thread (libvlc blocks for it). The open
+        // itself can block for good when libvlc is still stopping an input stuck in a read over the
+        // share: on 17 Dec 2026 an intro search and the marked intro's fingerprints each waited 50
+        // minutes here without a line in the log. So it gets a limit, and a grabber whose open never
+        // came back takes no more runs (its callers fall back to single thumbnails).
+        guard let opened = await Self.within(Self.openLimit, { [self] in openSession() }) else {
+            lock.withLock { stuck = true }
+            Self.log?("grab of \(url.lastPathComponent.prefix(60)) could not open the stream within \(Int(Self.openLimit))s; giving up on it")
+            return []
+        }
         guard opened, !isCancelled, let session = lock.withLock({ session }) else { return [] }
         let targets = (0..<count).map { from + TimeInterval($0) * spacing }
         let end = targets.last ?? from
@@ -174,7 +182,11 @@ public final class FrameGrabber: @unchecked Sendable {
                 if over { self.clearHandler() }
             }
             lock.unlock()
-            if reel_grab_play(session, Int64(begin * 1000), rate) != 0 { state.lock.withLock { state.finish() }; clearHandler(); return }
+            // Off this thread, and after the watchdog below is running: a start that blocks (see the
+            // open above) then ends in the give-up rather than holding the run for good.
+            Task.detached(priority: .utility) { [weak self] in
+                if reel_grab_play(session, Int64(begin * 1000), rate) != 0 { state.lock.withLock { state.finish() }; self?.clearHandler() }
+            }
             // Give up when frames stop arriving (a stream that will not open, a stuck decoder).
             Task.detached { [weak self] in
                 let budget = max(20, (end - begin) / TimeInterval(max(rate, 1)) + 20)
@@ -202,6 +214,26 @@ public final class FrameGrabber: @unchecked Sendable {
     /// run-up discarded. About two seconds over a share.
     public func frame(at seconds: TimeInterval) async -> (time: TimeInterval, image: CGImage)? {
         await frames(from: seconds, count: 1, spacing: 1).first
+    }
+    /// How long opening a grab player may take; over a share it is well under a second.
+    static let openLimit: TimeInterval = 20
+    private var stuck = false
+    private var isStuck: Bool { lock.withLock { stuck } }
+
+    /// `work` on a thread of its own, or nil when it has not returned within `seconds` (it is left
+    /// running: a call blocked inside libvlc cannot be interrupted).
+    static func within<T: Sendable>(_ seconds: TimeInterval, _ work: @escaping @Sendable () -> T) async -> T? {
+        let once = Once<T>()
+        return await withCheckedContinuation { continuation in
+            once.continuation = continuation
+            Thread.detachNewThread { once.resume(work()) }
+            Task.detached { try? await Task.sleep(for: .seconds(seconds)); once.resume(nil) }
+        }
+    }
+    /// Resumes its continuation once, whichever comes first.
+    private final class Once<T: Sendable>: @unchecked Sendable {
+        let lock = NSLock(); var continuation: CheckedContinuation<T?, Never>?
+        func resume(_ value: T?) { lock.lock(); let c = continuation; continuation = nil; lock.unlock(); c?.resume(returning: value) }
     }
     private func clearHandler() { lock.lock(); onFrame = nil; current = nil; lock.unlock() }
 

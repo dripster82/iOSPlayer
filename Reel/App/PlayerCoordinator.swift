@@ -513,9 +513,34 @@ final class PlayerCoordinator: ObservableObject {
     /// The marked intro, looked for in this episode as soon as it plays: its answer is wanted
     /// before the titles come round, a minute or more in.
     private func scheduleIntroSearch(showKey: String, key: String, url: URL) {
+        let currentURL = url
         // A marked episode whose prints were never taken (the app was put away too soon): take them now.
         if let start = ShowMarkers.needsFingerprints(showKey: showKey, itemKey: key) {
             ShowMarkers.fingerprintIntro(showKey: showKey, itemKey: key, url: url, time: start, softwareDecoding: Self.needsSoftwareDecoding(currentVideoCodec))
+            return
+        }
+        // A marked intro in another episode without prints (its fingerprinting never finished): take
+        // them from that episode's file now, then look for the intro in this one.
+        if let pending = ShowMarkers.patternNeedingPrints(showKey: showKey), let marked = library.item(pending.itemKey) {
+            let software = Self.needsSoftwareDecoding(currentVideoCodec)
+            Task { [weak self] in
+                guard let self else { return }
+                let url: URL
+                if let local = DownloadManager.localURL(for: marked.itemKey) {
+                    url = local
+                } else if let file = self.library.preferredFile(marked), let resolved = try? await self.library.playbackURL(for: file).0 {
+                    url = resolved
+                } else {
+                    Diagnostics.log("player", "intro prints for \(pending.itemKey.prefix(40)) still missing: its file could not be reached")
+                    return
+                }
+                guard self.current?.itemKey == key else { return }
+                Diagnostics.log("player", "intro prints for \(pending.itemKey.prefix(40)) missing; taking them while \(key.prefix(40)) plays")
+                ShowMarkers.fingerprintIntro(showKey: showKey, itemKey: pending.itemKey, url: url, time: pending.start, softwareDecoding: software) { [weak self] in
+                    guard let self, self.current?.itemKey == key, ShowMarkers.patternNeedingPrints(showKey: showKey) == nil else { return }
+                    self.scheduleIntroSearch(showKey: showKey, key: key, url: currentURL)
+                }
+            }
             return
         }
         guard ShowMarkers.needsIntroSearch(showKey: showKey, itemKey: key) else { return }

@@ -266,12 +266,20 @@ enum ShowMarkers {
         return p.start
     }
 
+    /// A marked intro anywhere in the show whose pattern still has no prints, so that a play of any
+    /// episode can take them from the marked one's file: until then no episode is searched, and on
+    /// 17 Dec 2026 a fingerprinting that never finished left Charmed with none for every later play.
+    static func patternNeedingPrints(showKey: String) -> (itemKey: String, start: TimeInterval)? {
+        guard let s = show(showKey), !fingerprinting.contains(showKey), let p = s.patterns.first(where: \.needsPrints) else { return nil }
+        return (p.itemKey, p.start)
+    }
+
     /// Takes the fingerprints of this episode's pattern from `time`: four a second over the whole
     /// intro once its length is known, a frame every two seconds over the first 38 s until then. A
     /// background assertion keeps the app running if it is put away meanwhile; the prints are
     /// stored only when all are in.
     @MainActor
-    static func fingerprintIntro(showKey: String, itemKey: String, url: URL, time: TimeInterval, softwareDecoding: Bool) {
+    static func fingerprintIntro(showKey: String, itemKey: String, url: URL, time: TimeInterval, softwareDecoding: Bool, taken: (@MainActor () -> Void)? = nil) {
         guard !fingerprinting.contains(showKey) else { return }
         fingerprinting.insert(showKey)
         let began = Date()
@@ -304,7 +312,9 @@ enum ShowMarkers {
             // The end was marked while these provisional prints were being taken: the full set now.
             fingerprinting.remove(showKey)
             if let p = show(showKey)?.pattern(for: itemKey), p.needsPrints {
-                fingerprintIntro(showKey: showKey, itemKey: itemKey, url: url, time: p.start, softwareDecoding: softwareDecoding)
+                fingerprintIntro(showKey: showKey, itemKey: itemKey, url: url, time: p.start, softwareDecoding: softwareDecoding, taken: taken)
+            } else {
+                taken?()
             }
         }
     }
