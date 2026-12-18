@@ -34,6 +34,8 @@ struct ItemRow: View {
     var onTap: ((MediaItem) -> Void)? = nil
     /// The Continue Watching row: its long-press menu removes from the row rather than hiding the title.
     var isContinueWatching = false
+    /// Continue Watching gives an episode's time left a second line.
+    var subtitleLines = 1
     @Binding var fixMatchTarget: MediaItem?
     @EnvironmentObject private var nav: AppNavigation
 
@@ -51,9 +53,9 @@ struct ItemRow: View {
                         ForEach(items.filter { !$0.isDeleted }, id: \.itemKey) { item in
                             Group {
                                 if let onTap {
-                                    Button { if !LongPressRelay.shared.swallowsTap { onTap(item) } } label: { PosterCard(item: item, subtitle: subtitle?(item), wide: wide).frame(width: wide ? 200 : 118) }
+                                    Button { if !LongPressRelay.shared.swallowsTap { onTap(item) } } label: { PosterCard(item: item, subtitle: subtitle?(item), wide: wide, subtitleLines: subtitleLines).frame(width: wide ? 200 : 118) }
                                 } else {
-                                    Button { nav.push(itemKey: item.itemKey) } label: { PosterCard(item: item, subtitle: subtitle?(item), wide: wide).frame(width: wide ? 200 : 118) }
+                                    Button { nav.push(itemKey: item.itemKey) } label: { PosterCard(item: item, subtitle: subtitle?(item), wide: wide, subtitleLines: subtitleLines).frame(width: wide ? 200 : 118) }
                                 }
                             }
                             .buttonStyle(.plain)

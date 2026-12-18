@@ -9,6 +9,9 @@ struct PosterCard: View {
     let item: MediaItem
     var subtitle: String? = nil
     var wide = false
+    /// Lines the subtitle may use, all reserved, so every card in a row has the same height (a lazy
+    /// row sizes itself from its first cards and squeezed a taller one's picture).
+    var subtitleLines = 1
 
     var body: some View {
         let _ = Diagnostics.count("poster card body")
@@ -36,7 +39,8 @@ struct PosterCard: View {
                 }
             }
             Text(item.kind == .episode ? (item.show?.title ?? item.title) : item.title).font(.footnote.weight(.semibold)).lineLimit(1)
-            Text(subtitle ?? defaultSubtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(subtitle ?? defaultSubtitle).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(subtitleLines, reservesSpace: subtitleLines > 1)
         }
         .contentShape(Rectangle())
     }
@@ -97,7 +101,7 @@ struct ItemActionsDialog: ViewModifier {
                 // shelf's first card whichever was pressed.
                 Color.clear
                     .frame(width: max(anchor.width, 1), height: max(anchor.height, 1))
-                    .confirmationDialog(item?.title ?? "", isPresented: $presented, titleVisibility: .visible, presenting: item) { item in
+                    .confirmationDialog(item.map(dialogTitle) ?? "", isPresented: $presented, titleVisibility: .visible, presenting: item) { item in
                         actions(for: item)
                     }
                     .position(x: anchor.midX, y: anchor.midY)
@@ -128,6 +132,13 @@ struct ItemActionsDialog: ViewModifier {
                 }
             }
             .sheet(item: $artworkTarget) { ArtworkPickerView(target: .item($0)) }
+    }
+
+    /// An episode is named with its show ("Archer: The Rock"): the episode title alone does not say
+    /// which series a Continue Watching or Next Up card belongs to.
+    private func dialogTitle(_ item: MediaItem) -> String {
+        guard item.kind == .episode, let show = item.show?.title, !show.isEmpty else { return item.title }
+        return "\(show): \(item.title)"
     }
 
     @ViewBuilder private func actions(for item: MediaItem) -> some View {

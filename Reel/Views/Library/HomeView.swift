@@ -39,9 +39,13 @@ struct HomeView: View {
                 syncStatus
                 ItemRow(title: "Continue Watching", items: rows.continueWatching.map(\.0), wide: true, subtitle: { item in
                     guard let ws = rows.continueWatching.first(where: { $0.0.itemKey == item.itemKey })?.1 else { return "" }
-                    let prefix = item.isAudiobookPart ? "Part \(item.episodeNumber ?? 0) · " : item.kind == .episode ? (item.episodeCode ?? "") + " · " : ""
-                    return prefix + MediaFormat.minutesLeft(ws.duration - ws.position)
-                }, onTap: { player.play($0, settings: settings) }, isContinueWatching: true, fixMatchTarget: $fixMatchTarget)
+                    let left = MediaFormat.minutesLeft(ws.duration - ws.position)
+                    if item.isAudiobookPart { return "Part \(item.episodeNumber ?? 0) · \(left)" }
+                    // An episode shows its code and name as in Next Up (the card's title is the show),
+                    // with the time left on a second line so a long name does not push it off.
+                    guard item.kind == .episode else { return left }
+                    return [item.episodeCode, item.title].compactMap { $0 }.joined(separator: " · ") + "\n" + left
+                }, onTap: { player.play($0, settings: settings) }, isContinueWatching: true, subtitleLines: 2, fixMatchTarget: $fixMatchTarget)
                 ItemRow(title: "Next Up", items: rows.nextUp, wide: true, subtitle: { [$0.episodeCode, $0.title].compactMap { $0 }.joined(separator: " · ") }, onTap: { player.play($0, settings: settings) }, fixMatchTarget: $fixMatchTarget)
                 ItemRow(title: "Favourites", items: rows.favourites, fixMatchTarget: $fixMatchTarget)
                 ItemRow(title: "Recently Added", items: rows.recentlyAdded, subtitle: { _ in "Added recently" }, fixMatchTarget: $fixMatchTarget)
