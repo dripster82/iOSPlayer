@@ -184,6 +184,8 @@ enum ShowMarkers {
         private(set) var usedSession = false
         /// How many frames of the last run were the same picture again: a stalled stream.
         var repeats: Int { grabber?.lastRunRepeats ?? 0 }
+        /// Every frame the last run's decoder delivered, repeats included.
+        var delivered: Int { grabber?.lastRunDelivered ?? 0 }
 
         func run(from: TimeInterval, count: Int, spacing: TimeInterval) async -> [FrameFingerprint] {
             if let grabber {
@@ -298,8 +300,11 @@ enum ShowMarkers {
             let prints = await grab.run(from: time, count: count, spacing: spacing)
             await grab.close()
             let usable = prints.filter { !$0.isFlat }.count
-            guard prints.count >= count / 2, usable >= 3, grab.repeats <= prints.count / 4 else {
-                Diagnostics.log("player", "intro prints for \(itemKey.prefix(40)) not taken: \(prints.count) frames, \(usable) usable, \(grab.repeats) the same picture again (the stream stalled); tried again next play")
+            // Repeats are counted over every delivered frame (about nine per kept one), so they are
+            // measured against those: against the kept frames, a healthy Charmed run with 64 repeats
+            // in 1,877 (a still or a fade repeats a picture too) was refused on every play.
+            guard prints.count >= count / 2, usable >= 3, grab.repeats <= grab.delivered / 4 else {
+                Diagnostics.log("player", "intro prints for \(itemKey.prefix(40)) not taken: \(prints.count) frames, \(usable) usable, \(grab.repeats) of \(grab.delivered) delivered the same picture again (the stream stalled); tried again next play")
                 return
             }
             Diagnostics.log("player", "intro prints for \(itemKey.prefix(40)): \(prints.count) kept, \(usable) usable, in \(Int(Date().timeIntervalSince(began)))s \(grab.usedSession ? "from one open" : "a frame at a time")")

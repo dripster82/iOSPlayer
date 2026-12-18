@@ -95,6 +95,9 @@ public final class FrameGrabber: @unchecked Sendable {
 
     /// How many of the last run's delivered frames were the same picture over again (see `frames`).
     public private(set) var lastRunRepeats = 0
+    /// How many frames the last run's decoder delivered in all, repeats included: the measure for
+    /// `lastRunRepeats` (a still title card or a fade repeats a picture in a healthy stream too).
+    public private(set) var lastRunDelivered = 0
     /// The run in flight, so `cancel` can end it at once rather than at the stale timeout.
     private var current: RunState?
     private var cancelled = false
@@ -175,7 +178,7 @@ public final class FrameGrabber: @unchecked Sendable {
                 let over = stop || state.next >= targets.count || time >= end + spacing
                 if over {
                     if state.repeats > 0 { Self.log?("grab from \(Int(begin))s done: \(state.delivered) frames delivered, \(state.repeats) the same picture again, \(state.collected.count) kept") }
-                    self.lastRunRepeats = state.repeats
+                    self.lastRunRepeats = state.repeats; self.lastRunDelivered = state.delivered
                     state.finish()
                 }
                 state.lock.unlock()
@@ -198,7 +201,7 @@ public final class FrameGrabber: @unchecked Sendable {
                         let stale = Date().timeIntervalSince(state.lastFrameAt ?? started) > 15 || Date().timeIntervalSince(started) > budget
                         if stale {
                             Self.log?("grab from \(Int(begin))s gave up after \(Int(Date().timeIntervalSince(started)))s: \(state.delivered) frames delivered (\(state.placeholders) placeholders, \(state.repeats) the same picture again), \(state.collected.count) kept, times seen \(state.seen.map { Int($0) })")
-                            self?.lastRunRepeats = state.repeats
+                            self?.lastRunRepeats = state.repeats; self?.lastRunDelivered = state.delivered
                             state.finish(); return 1
                         }
                         return 2
