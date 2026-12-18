@@ -205,7 +205,31 @@ final class PlayerCoordinator: ObservableObject {
     /// Where Apple's player is, in the file's own time; the native view keeps it current.
     var nativeTime: TimeInterval = 0
 
-    private func routeChanged() {
+    /// The audio output now, for the log: ports and the latency iOS reports, which VLC holds the
+    /// picture back by. "Sound early" on Bluetooth means VLC is allowing more than the real delay.
+    static func audioRouteDescription() -> String {
+        let session = AVAudioSession.sharedInstance()
+        let ports = session.currentRoute.outputs.map { "\($0.portType.rawValue) \($0.portName)" }.joined(separator: ", ")
+        return "\(ports.isEmpty ? "no output" : ports), latency \(Int(session.outputLatency * 1000)) ms, buffer \(Int(session.ioBufferDuration * 1000)) ms"
+    }
+
+    private func routeChanged(_ note: Notification) {
+        let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+        let why: String = switch reason {
+            case .newDeviceAvailable: "new device"
+            case .oldDeviceUnavailable: "device gone"
+            case .categoryChange: "category change"
+            case .override: "override"
+            case .routeConfigurationChange: "configuration change"
+            default: "reason \(reason?.rawValue ?? 0)"
+        }
+        Diagnostics.log("player", "audio route changed (\(why)): \(Self.audioRouteDescription())")
+        // Headphones arriving, leaving or reconnecting mid-play change the output's delay; VLC keeps
+        // the one it started with until its audio output starts again, so give it a fresh start.
+        // A category change is Reel's own session setup, not a new output.
+        if !Self.airPlayActive, nativePlayback == nil, current != nil, engine.status == .playing, reason != .categoryChange {
+            engine.freshClock("audio route changed (\(why))")
+        }
         if !Self.airPlayActive, let playback = nativePlayback, let item = library.item(playback.itemKey) {
             // The receiver went away (AirPlay turned off, headphones): back to the device's own player
             // from the same position.
@@ -325,7 +349,7 @@ final class PlayerCoordinator: ObservableObject {
         tickWatcher = engine.clock.$time.sink { [weak self] t in self?.tick(t) }
         routeWatcher = NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.routeChanged() }
+            .sink { [weak self] note in self?.routeChanged(note) }
     }
     private var routeWatcher: AnyCancellable?
     private var tickWatcher: AnyCancellable?
@@ -475,6 +499,7 @@ final class PlayerCoordinator: ObservableObject {
                 if !VLCPlaybackEngine.libraryIsReady { loadingMessage = "Preparing the player…" }
                 // A search still looking for the intro of the last episode would decode alongside this one.
                 ShowMarkers.cancelIntroSearches(except: item.itemKey)
+                Diagnostics.log("player", "audio out: \(Self.audioRouteDescription())")
                 engine.load(playbackItem, options: opts)
                 scheduleScrubThumbnails(key: item.itemKey, url: url)
                 if let show = item.show, show.kind == .show, resume < 600 { scheduleIntroSearch(showKey: show.itemKey, key: item.itemKey, url: url) }

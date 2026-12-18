@@ -490,15 +490,21 @@ public final class VLCPlaybackEngine: NSObject, PlaybackEngine, VLCMediaPlayerDe
         #if canImport(UIKit)
         if clockStaleAfterInterruption { clockStaleAfterInterruption = false; staleReason = "audio session was taken during the pause" }
         #endif
-        if let staleReason {
-            let t = clock.time
-            log("\(staleReason); seeking to \(Int(t))s so VLC starts a fresh clock")
-            player.time = VLCTime(int: Int32(t * 1000))
-            ignoreTicksUntil = Date().addingTimeInterval(0.6)
-            lastSeekAt = Date()
-            startSeekWatchdog(target: t)
-        }
+        if let staleReason { freshClock(staleReason) }
         if check { verifyOnNextPlay = false; verifyOutput() }
+    }
+
+    /// Seeks to where playback is, which gives VLC a new clock context and a new start for its audio
+    /// output: after a long pause, and when the audio route changes mid-play (Bluetooth headphones
+    /// connecting or reconnecting with a different latency left the sound ahead of the picture).
+    public func freshClock(_ reason: String) {
+        guard let player = playerIfMade else { return }
+        let t = clock.time
+        log("\(reason); seeking to \(Int(t))s so VLC starts a fresh clock")
+        player.time = VLCTime(int: Int32(t * 1000))
+        ignoreTicksUntil = Date().addingTimeInterval(0.6)
+        lastSeekAt = Date()
+        startSeekWatchdog(target: t)
     }
     public func pause() { playerIfMade?.pause() }
     public func togglePlayPause() { (playerIfMade?.isPlaying ?? false) ? pause() : play() }
