@@ -88,6 +88,6 @@ let package = Package(
 
         .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore", "MediaSources", "Playback"]),
         .testTarget(name: "MetadataTests", dependencies: ["Metadata"]),
-        .testTarget(name: "LibraryTests", dependencies: ["Library", "Metadata", "MediaCore", "MediaSources"]),
+        .testTarget(name: "LibraryTests", dependencies: ["Library", "Metadata", "MediaCore", "MediaSources", "Sync"]),
     ] + (hasVLCKit ? [.binaryTarget(name: "VLCKit", path: vlcKitPath)] : [])
 )

@@ -155,6 +155,8 @@ public final class SyncEngine: NSObject, ObservableObject, CKSyncEngineDelegate 
             try await engine?.sendChanges()
             let left = pendingCount
             lastSummary = left == 0 ? "Up to date." : "\(left) changes still uploading in the background."
+        } catch where Self.isRetryable(error) || Self.isOnlyReconciledConflicts(error) {
+            lastSummary = "Interrupted; it carries on in the background."
         } catch {
             lastError = Self.describe(error)
             lastSummary = "Sync failed."
@@ -345,7 +347,9 @@ public final class SyncEngine: NSObject, ObservableObject, CKSyncEngineDelegate 
     public func sendNow() async {
         pushPendingChanges()
         do { try await engine?.sendChanges() } catch {
-            if Self.isOnlyReconciledConflicts(error) {
+            if Self.isRetryable(error) {
+                Diagnostics.log("sync", "send on the way out cut short (\(Self.describe(error))); it goes on next time")
+            } else if Self.isOnlyReconciledConflicts(error) {
                 // Every failure was a record the other device wrote first; the event handler has already
                 // taken theirs or queued ours on top. Normal after a reset, and nothing for the user.
                 Diagnostics.log("sync", "reconciling \((error as? CKError)?.partialErrorsByItemID?.count ?? 0) records the server changed")
@@ -356,12 +360,19 @@ public final class SyncEngine: NSObject, ObservableObject, CKSyncEngineDelegate 
     }
 
     /// Errors that mean "later", not "wrong": suspension, no network, iCloud busy or rate limiting.
-    static func isTransient(_ error: Error) -> Bool {
+    nonisolated static func isTransient(_ error: Error) -> Bool {
         guard let ck = error as? CKError else { return false }
         switch ck.code {
         case .operationCancelled, .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy: return true
         default: return false
         }
+    }
+
+    /// A transient error, or a partial failure whose every record failed for a transient reason.
+    nonisolated static func isRetryable(_ error: Error) -> Bool {
+        if isTransient(error) { return true }
+        guard let ck = error as? CKError, ck.code == .partialFailure, let per = ck.partialErrorsByItemID, !per.isEmpty else { return false }
+        return per.values.allSatisfy { isTransient($0) }
     }
 
     /// A partial failure made only of conflicts the sent-changes handler resolves itself.
@@ -531,9 +542,16 @@ public final class SyncEngine: NSObject, ObservableObject, CKSyncEngineDelegate 
             Diagnostics.timeMain("sync: bookkeeping for \(e.savedRecords.count) sent records") {
             for saved in e.savedRecords { Self.rememberSystemFields(saved, in: ctx); clearPending(saved.recordID) }
             }
+            var retried: [String: Int] = [:], hardFailure = false
             for failed in e.failedRecordSaves {
                 let id = failed.record.recordID
-                if failed.error.code == .serverRecordChanged, let server = failed.error.serverRecord {
+                if Self.isTransient(failed.error) {
+                    // Cancelled (the app went to the background mid-send), no network, iCloud busy:
+                    // "later", not "wrong". Queued again, and no banner: these alone kept "Sync
+                    // problem: CKError 20" on Home for days (Dec 2026).
+                    engine?.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                    retried[Self.codeName(failed.error.code), default: 0] += 1
+                } else if failed.error.code == .serverRecordChanged, let server = failed.error.serverRecord {
                     // Our save lacked the server's change tag, or someone else wrote first. Keep the
                     // server's tag; if their copy is newer take it, otherwise send ours again on top.
                     Self.rememberSystemFields(server, in: ctx)
@@ -549,9 +567,13 @@ public final class SyncEngine: NSObject, ObservableObject, CKSyncEngineDelegate 
                     Self.forgetSystemFields(id, in: ctx)
                     engine?.state.add(pendingRecordZoneChanges: [.saveRecord(id)])   // stale tag for a record that is gone: recreate
                 } else {
+                    hardFailure = true
                     lastError = "\(failed.record.recordType) \(id.recordName.prefix(40)): " + Self.describe(failed.error)
                 }
             }
+            if !retried.isEmpty { Diagnostics.log("sync", "sending again later: " + retried.map { "\($1) \($0)" }.sorted().joined(separator: ", ")) }
+            // Records got through and none failed for good: whatever went wrong before has passed.
+            if !hardFailure, !e.savedRecords.isEmpty, lastError != nil { lastError = nil }
             for (id, _) in e.failedRecordDeletes { Self.forgetSystemFields(id, in: ctx) }
             // A delete for something already gone is success as far as we are concerned.
             Self.reconcileLinks(in: ctx)

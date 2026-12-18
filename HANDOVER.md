@@ -721,6 +721,8 @@ showing: long press on the fifth card opens its actions beside it, a tap opens t
 
 Also seen, not looked at yet: at 09:27 on 18 Dec S06E21 loaded with startAt=315s, logged "status paused at 6177s", then "paused for 15s; seeking to 0s", so the play may have restarted from the top instead of 315 s.
 
+**18 Dec — "Sync problem" on Home was CloudKit's own cancellations.** The iPad's sync errors since 15 Dec are all CKError 20 (operation cancelled: a send cut short, e.g. by the app going to the background) plus one CKError 6 (service unavailable, retry in 31 s); on 17 Dec one cancelled batch logged 38 records. `SyncEngine` already ignored these for whole fetches (`isTransient`), but a record in `sentRecordZoneChanges.failedRecordSaves` with one set `lastError`, and `lastError` was cleared only by Settings → Sync now, so the orange banner stayed. Now: such a record is queued again with one summary log line ("sending again later: …"); `sendNow` and `syncNow` treat a transient or all-transient partial failure as interrupted (`isRetryable`); and the banner clears when a later send saves records with no lasting failure. Real failures (quota, invalid record, zone errors) still show. Test: `SyncErrorTests` (LibraryTests now depends on Sync).
+
 ## A lost server, noticed before the buffer runs out (23 Nov 2026)
 
 **Was:** VLC plays on from its buffer after the socket under it dies, so the engine only learned
