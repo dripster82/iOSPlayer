@@ -106,7 +106,7 @@ struct ItemActionsDialog: ViewModifier {
             .onChange(of: relay.press?.id) { _, id in
                 guard let press = relay.press, id != handled else { return }
                 handled = id
-                // Window points throughout (SwiftUI's global space is the window's, sidebar included):
+                // Global points throughout (the root view's space, sidebar included):
                 // the press must be inside this shelf's visible frame and on one of its cards.
                 let shelf = frames.shelf
                 guard shelf.contains(press.point),

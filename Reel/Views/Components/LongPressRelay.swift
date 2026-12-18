@@ -10,7 +10,7 @@ import MediaCore
 @MainActor
 final class LongPressRelay: ObservableObject {
     static let shared = LongPressRelay()
-    /// The latest press, in window coordinates; a fresh id for every press.
+    /// The latest press, in the root view's (SwiftUI's global) coordinates; a fresh id for every press.
     @Published private(set) var press: (point: CGPoint, id: UUID)?
     private var firedAt: Date?
     /// True just after a long press: the finger lifting then still counts as the card's tap to
@@ -50,7 +50,11 @@ struct LongPressRelayInstaller: UIViewRepresentable {
             // Not while a popover, sheet or the player is up: the window is theirs too, and a press on
             // an open actions popover found the card beneath it and swapped the popover's item
             // (7 Dec 2026). An active search field is a presentation as well, and is let through.
-            let point = r.location(in: nil)
+            // In the root view's space, which is SwiftUI's global space. The window's own space
+            // (`location(in: nil)`) stays portrait on a landscape iPad: on 18 Dec 2026 every press
+            // arrived as (1024 − y, x), so presses found no card or the card a quarter-turn away.
+            guard let space = window?.rootViewController?.view ?? window else { return }
+            let point = r.location(in: space)
             if let top = window?.rootViewController?.presentedViewController, !(top is UISearchController) {
                 LongPressRelay.shared.swallow()
                 // The press waits for the presentation to be gone (checked every 0.1 s for up to 1.5 s):
