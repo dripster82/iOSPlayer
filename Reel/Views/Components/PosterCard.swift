@@ -64,7 +64,7 @@ struct PosterCard: View {
 }
 
 /// The actions a long press on a poster offers: one dialog per shelf or grid, anchored to the
-/// pressed card. Per card there is only an anchor preference: a `.contextMenu`, a
+/// pressed card. Per card there is only a geometry observer: a `.contextMenu`, a
 /// `.confirmationDialog` or even a plain `LongPressGesture` on every card is a UIKit object per
 /// card at launch, and creating them held the main thread for 15–30 s after a reboot (HANDOVER,
 /// 17 Nov 2026). The press itself comes from `LongPressRelay`, one recogniser on the window.
@@ -83,54 +83,49 @@ struct ItemActionsDialog: ViewModifier {
     @State private var presented = false
     @State private var artworkTarget: MediaItem?
     @State private var handled: UUID?
+    /// The pressed card's rectangle in the shelf's space, where the dialog's popover points.
+    @State private var anchor = CGRect.zero
+    @State private var frames = CardFrames()
 
     func body(content: Content) -> some View {
         content
-            .overlayPreferenceValue(ItemAnchorKey.self) { anchors in
-                // An invisible stand-in over the pressed card is the dialog's source.
-                GeometryReader { proxy in
-                    // Resolved here, during SwiftUI's update, so they are current: a GeometryProxy read
-                    // later, in the press handler, gave the shelf's position from before Home or the
-                    // shelf scrolled, and a press on Continue Watching opened a Favourites title
-                    // (18 Dec 2026). The handler below is replaced on every update and sees these values.
-                    let origin = proxy.frame(in: .global).origin
-                    let cards = anchors.mapValues { proxy[$0] }
-                    let bounds = CGRect(origin: .zero, size: proxy.size)
-                    let r = item.flatMap { cards[$0.itemKey] } ?? .zero
-                    Color.clear
-                        .frame(width: max(r.width, 1), height: max(r.height, 1))
-                        .confirmationDialog(item?.title ?? "", isPresented: $presented, titleVisibility: .visible, presenting: item) { item in
-                            actions(for: item)
-                        }
-                        .onChange(of: relay.press?.id) { _, id in
-                            guard let press = relay.press, id != handled else { return }
-                            handled = id
-                            // Window point into this shelf's space (SwiftUI's global space is the window's,
-                            // sidebar included), then the visible card under it.
-                            let p = CGPoint(x: press.point.x - origin.x, y: press.point.y - origin.y)
-                            Diagnostics.log("ui", "long press probe: shelf of \(items.first?.title ?? "?") origin \(Int(origin.x)),\(Int(origin.y)) size \(Int(bounds.width))×\(Int(bounds.height)), point in shelf \(Int(p.x)),\(Int(p.y))")
-                            guard bounds.contains(p),
-                                  let key = cards.first(where: { $0.value.contains(p) && $0.value.intersects(bounds) })?.key,
-                                  let pressed = items.first(where: { $0.itemKey == key }) else { return }
-                            Diagnostics.log("ui", "long press: actions for \(pressed.title) at \(Int(press.point.x)),\(Int(press.point.y))\(presented ? " (a stale dialog flag was set)" : "")")
-                            // The relay fires only while nothing is presented, so a flag still set here
-                            // is stale (a presentation SwiftUI dropped): clear it and present on the
-                            // next pass, or the dialog never opens again.
-                            if presented {
-                                presented = false
-                                Task { @MainActor in
-                                    try? await Task.sleep(for: .milliseconds(50))
-                                    item = pressed; presented = true
-                                }
-                            } else {
-                                item = pressed; presented = true
-                            }
-                        }
-                        // `position`, not `offset`: an offset moves only the drawing, and the dialog's
-                        // popover then pointed at the shelf's first card whichever was pressed.
-                        .position(x: r.midX, y: r.midY)
+            .environment(\.cardFrames, frames)
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frames.shelf = $0 }
+            .overlay {
+                // An invisible stand-in over the pressed card is the dialog's source. `position`, not
+                // `offset`: an offset moves only the drawing, and the popover then pointed at the
+                // shelf's first card whichever was pressed.
+                Color.clear
+                    .frame(width: max(anchor.width, 1), height: max(anchor.height, 1))
+                    .confirmationDialog(item?.title ?? "", isPresented: $presented, titleVisibility: .visible, presenting: item) { item in
+                        actions(for: item)
+                    }
+                    .position(x: anchor.midX, y: anchor.midY)
+                    .allowsHitTesting(false)
+            }
+            .onChange(of: relay.press?.id) { _, id in
+                guard let press = relay.press, id != handled else { return }
+                handled = id
+                // Window points throughout (SwiftUI's global space is the window's, sidebar included):
+                // the press must be inside this shelf's visible frame and on one of its cards.
+                let shelf = frames.shelf
+                guard shelf.contains(press.point),
+                      let hit = frames.cards.first(where: { $0.value.contains(press.point) }),
+                      let pressed = items.first(where: { $0.itemKey == hit.key }) else { return }
+                Diagnostics.log("ui", "long press: actions for \(pressed.title) at \(Int(press.point.x)),\(Int(press.point.y))\(presented ? " (a stale dialog flag was set)" : "")")
+                anchor = hit.value.offsetBy(dx: -shelf.minX, dy: -shelf.minY)
+                // The relay fires only while nothing is presented, so a flag still set here is stale
+                // (a presentation SwiftUI dropped): clear it and present on the next pass, or the
+                // dialog never opens again.
+                if presented {
+                    presented = false
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(50))
+                        item = pressed; presented = true
+                    }
+                } else {
+                    item = pressed; presented = true
                 }
-                .allowsHitTesting(false)
             }
             .sheet(item: $artworkTarget) { ArtworkPickerView(target: .item($0)) }
     }
@@ -170,10 +165,34 @@ struct ItemActionsDialog: ViewModifier {
     }
 }
 
-/// Each card's bounds, by item key, for the shelf's dialog to find the pressed card and anchor to it.
-struct ItemAnchorKey: PreferenceKey {
-    static let defaultValue: [String: Anchor<CGRect>] = [:]
-    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) { value.merge(nextValue()) { $1 } }
+/// Where a shelf and each of its cards are in the window, kept current by `onGeometryChange`, which
+/// runs whenever a view's frame changes, scrolling and rows moving included. A `GeometryProxy` read
+/// for the same purpose (in the press handler, then in a `GeometryReader` body) kept positions from
+/// before Home scrolled or its banners pushed the rows down: on 18 Dec 2026 presses landed against
+/// shelves up to 100 points from where they were, opening nothing or another title. Not observable,
+/// so scrolling redraws nothing; it is read only when a press comes.
+final class CardFrames {
+    var shelf = CGRect.zero
+    var cards: [String: CGRect] = [:]
+}
+
+private struct CardFramesKey: EnvironmentKey { static let defaultValue: CardFrames? = nil }
+extension EnvironmentValues {
+    var cardFrames: CardFrames? {
+        get { self[CardFramesKey.self] }
+        set { self[CardFramesKey.self] = newValue }
+    }
+}
+
+/// Reports a card's frame to its shelf's `itemActionsDialog`; adds nothing UIKit-backed.
+private struct ItemCard: ViewModifier {
+    @Environment(\.cardFrames) private var frames
+    let key: String
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frames?.cards[key] = $0 }
+            .onDisappear { frames?.cards[key] = nil }
+    }
 }
 
 extension View {
@@ -181,8 +200,6 @@ extension View {
     func itemActionsDialog(items: [MediaItem], fixMatchTarget: Binding<MediaItem?>, inContinueWatching: Bool = false) -> some View {
         modifier(ItemActionsDialog(items: items, fixMatchTarget: fixMatchTarget, inContinueWatching: inContinueWatching))
     }
-    /// Publishes a card's bounds for its shelf's `itemActionsDialog`; adds nothing UIKit-backed.
-    func itemCard(_ item: MediaItem) -> some View {
-        anchorPreference(key: ItemAnchorKey.self, value: .bounds) { [item.itemKey: $0] }
-    }
+    /// Lets a long press on this card open its shelf's actions.
+    func itemCard(_ item: MediaItem) -> some View { modifier(ItemCard(key: item.itemKey)) }
 }

@@ -51,7 +51,6 @@ struct LongPressRelayInstaller: UIViewRepresentable {
             // an open actions popover found the card beneath it and swapped the popover's item
             // (7 Dec 2026). An active search field is a presentation as well, and is let through.
             let point = r.location(in: nil)
-            Diagnostics.log("ui", "long press probe: window point \(Int(point.x)),\(Int(point.y)), window \(Int(window?.bounds.width ?? 0))×\(Int(window?.bounds.height ?? 0))")
             if let top = window?.rootViewController?.presentedViewController, !(top is UISearchController) {
                 LongPressRelay.shared.swallow()
                 // The press waits for the presentation to be gone (checked every 0.1 s for up to 1.5 s):
